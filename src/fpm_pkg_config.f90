@@ -8,7 +8,7 @@ use fpm_strings, only: string_t,str_begins_with_str,len_trim,remove_newline_char
     split
 use fpm_error, only: error_t, fatal_error, fpm_stop
 use fpm_filesystem, only: get_temp_filename,getline
-use fpm_environment, only: get_env,os_is_unix,set_env,delete_env
+use fpm_environment, only: os_is_unix
 use shlex_module, only: shlex_split => split
 implicit none
 private
@@ -201,24 +201,26 @@ function pkgcfg_get_build_flags(name,allow_system,error) result(flags)
     type(string_t), allocatable :: flags(:)
     
     integer :: exitcode,i,nlib
-    logical :: old_had,success,old_allow
-    character(:), allocatable :: old,tokens(:)
+    logical :: success
+    character(:), allocatable :: command,tokens(:)
     type(string_t) :: log    
     
-    ! Check if the current environment includes system flags
-    old = get_env('PKG_CONFIG_ALLOW_SYSTEM_CFLAGS',default='ERROR')
-    old_had = old/='ERROR'
-    old_allow = merge(old=='1',.false.,old_had)
-    
-    ! Set system flags
-    success = set_env('PKG_CONFIG_ALLOW_SYSTEM_CFLAGS',value=merge('1','0',allow_system))
-    if (.not.success) then 
-        call fatal_error(error,'Cannot get pkg-config build flags: environment variable error.')
-        return
+    ! Set the variable for the child command only
+    if (os_is_unix()) then
+        if (allow_system) then
+            command = 'PKG_CONFIG_ALLOW_SYSTEM_CFLAGS=1 pkg-config'
+        else
+            command = 'unset PKG_CONFIG_ALLOW_SYSTEM_CFLAGS; pkg-config'
+        end if
+    else
+        if (allow_system) then
+            command = 'set "PKG_CONFIG_ALLOW_SYSTEM_CFLAGS=1" && pkg-config'
+        else
+            command = 'set "PKG_CONFIG_ALLOW_SYSTEM_CFLAGS=" && pkg-config'
+        end if
     end if
-    
-    ! Now run wrapper
-    call run_wrapper(wrapper=string_t('pkg-config'), &
+
+    call run_wrapper(wrapper=string_t(command), &
                      args=[string_t(name),string_t('--cflags')], &
                      exitcode=exitcode,cmd_success=success,screen_output=log) 
                      
@@ -242,18 +244,6 @@ function pkgcfg_get_build_flags(name,allow_system,error) result(flags)
         
     end if   
 
-    ! Restore environment variable
-    if (old_had) then 
-        success = set_env('PKG_CONFIG_ALLOW_SYSTEM_CFLAGS',value=old)
-    else
-        success = delete_env('PKG_CONFIG_ALLOW_SYSTEM_CFLAGS')
-    end if
-    if (.not.success) then 
-        call fatal_error(error,'Cannot get pkg-config build flags: environment variable error.')
-        return
-    end if    
-    
-    
 end function pkgcfg_get_build_flags
     
 !> Simple call to execute_command_line involving one mpi* wrapper

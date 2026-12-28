@@ -461,6 +461,11 @@ pushd both_lib_types
 test $(ls lib/libboth_lib_types* | wc -l) -eq 2
 popd
 
+# Test pkg config include flags without changing the parent environment
+if [[ "$OSTYPE" != msys* && "$OSTYPE" != cygwin* ]]; then
+  bash "../ci/test_pkg_config.sh" "$fpm"
+fi
+
 # Test custom build directory functionality 
 bash "../ci/test_custom_build_dir.sh" "$fpm" hello_world
 
